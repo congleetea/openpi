@@ -20,6 +20,7 @@ import openpi.models.tokenizer as _tokenizer
 import openpi.policies.aloha_policy as aloha_policy
 import openpi.policies.droid_policy as droid_policy
 import openpi.policies.libero_policy as libero_policy
+import openpi.policies.tianyi_policy as tianyi_policy
 import openpi.shared.download as _download
 import openpi.shared.normalize as _normalize
 import openpi.training.droid_rlds_dataset as droid_rlds_dataset
@@ -459,6 +460,52 @@ class LeRobotDROIDDataConfig(DataConfigFactory):
             repack_transforms=repack_transform,
             data_transforms=data_transforms,
             model_transforms=model_transforms,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class LeRobotUbxDataConfig(DataConfigFactory):
+    """
+    Data config for tianyi robot dataset.
+    This config is used to configure transforms for the tianyi robot dataset.
+    """
+    # If provided, will be injected into the input data if the "prompt" key is not present.
+    exp_name: str = "tianyi"
+    default_prompt: str | None = None
+
+    # Repack transforms.
+    repack_transforms: tyro.conf.Suppress[_transforms.Group] = dataclasses.field(
+        default=_transforms.Group(
+            inputs=[
+                _transforms.RepackTransform(
+                    {
+                        "state": "observation.state",  
+                        "actions": "action",  
+                        "prompt": "prompt",
+                    }
+                )
+            ]
+        )
+    )
+    # Action keys that will be used to read the action sequence from the dataset.
+    action_sequence_keys: Sequence[str] = ("action",)
+
+    @override
+    def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
+        data_transforms = _transforms.Group(
+            inputs=[tianyi_policy.TianyiInputs()],
+            outputs=[tianyi_policy.TianyiOutputs()],
+        )
+        # Model transforms for tianyi robot
+        model_transforms = ModelTransformFactory(default_prompt=self.default_prompt)(model_config)
+
+        return dataclasses.replace(
+            self.create_base_config(assets_dirs, model_config),
+            repack_transforms=self.repack_transforms,
+            # No additional data transforms needed for basic tianyi dataset
+            data_transforms=data_transforms,
+            model_transforms=model_transforms,
+            action_sequence_keys=self.action_sequence_keys,
         )
 
 
@@ -965,6 +1012,132 @@ _CONFIGS = [
         exp_name="debug_pi05",
         wandb_enabled=False,
     ),
+
+    #
+    # tianyi robot configs.
+    #
+    TrainConfig(
+        name="pi05_tianyi_pickup_some",
+        exp_name="pickup_some",
+        checkpoint_base_dir="/hard_disk/OPENPI/openpi-assets/checkpoints",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_dim=32,  
+            action_horizon=10,
+        ),
+        data=LeRobotUbxDataConfig(
+            repo_id="/hard_disk/OPENPI/datasets/xuancong/pickup_some",  
+            assets=AssetsConfig(
+                assets_dir="/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/assets",
+                asset_id="rm65",
+            ),
+            default_prompt="Put the apple on the table into the basket.",
+            repack_transforms=_transforms.Group(
+                inputs=[
+                    _transforms.RepackTransform({
+                        "images": {
+                            "cam_high": "observation.images.head_0",
+                        },
+                        "state": "observation.state",  
+                        "actions": "action", 
+                    }),
+                ]
+            ),
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
+        ).get_freeze_filter(),
+        # Turn off EMA for LoRA finetuning.
+        ema_decay=None,
+        # Load pre-trained Pi0.5 base model
+        weight_loader=weight_loaders.CheckpointWeightLoader("/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/params"),
+        num_train_steps=3000,
+        batch_size=32,
+    ),  
+    TrainConfig(
+        name="pi05_tianyi_pickup_apple_with_gripper",
+        exp_name="pickup_apple",
+        checkpoint_base_dir="/hard_disk/OPENPI/openpi-assets/checkpoints",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_dim=32,  
+            action_horizon=10,
+        ),
+        data=LeRobotUbxDataConfig(
+            repo_id="/hard_disk/lerobot/dataset/tianyi/tianyi_pickup_apple",  
+            assets=AssetsConfig(
+                assets_dir="/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/assets",
+                asset_id="tianyi",
+            ),
+            default_prompt="Put the apple on the table into the basket.",
+            repack_transforms=_transforms.Group(
+                inputs=[
+                    _transforms.RepackTransform({
+                        "images": {
+                            "cam_high": "head_image",
+                        },
+                        "state": "joint_position",  
+                        "actions": "actions", 
+                    }),
+                ]
+            ),
+            action_sequence_keys = ("actions",)
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
+        ).get_freeze_filter(),
+        # Turn off EMA for LoRA finetuning.
+        ema_decay=None,
+        # Load pre-trained Pi0.5 base model
+        weight_loader=weight_loaders.CheckpointWeightLoader("/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/params"),
+        num_train_steps=3000,
+        batch_size=2,
+    ),   
+    TrainConfig(
+        name="pi05_tianyi_pickup_apple_with_hands",
+        exp_name="pickup_apple",
+        checkpoint_base_dir="/hard_disk/OPENPI/openpi-assets/checkpoints",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_dim=32,  
+            action_horizon=10,
+        ),
+        data=LeRobotUbxDataConfig(
+            repo_id="/hard_disk/lerobot/dataset/tianyi/tianyi_pickup_apple_6",  
+            assets=AssetsConfig(
+                assets_dir="/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/assets",
+                asset_id="tianyi_with_hands",
+            ),
+            default_prompt="Put the apple on the table into the basket.",
+            repack_transforms=_transforms.Group(
+                inputs=[
+                    _transforms.RepackTransform({
+                        "images": {
+                            "cam_high": "head_image",
+                        },
+                        "state": "joint_position",  
+                        "actions": "actions", 
+                    }),
+                ]
+            ),
+            action_sequence_keys = ("actions",)
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
+        ).get_freeze_filter(),
+        # Turn off EMA for LoRA finetuning.
+        ema_decay=None,
+        # Load pre-trained Pi0.5 base model
+        weight_loader=weight_loaders.CheckpointWeightLoader("/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/params"),
+        num_train_steps=3000,
+        batch_size=2,
+    ), 
     # RoboArena & PolaRiS configs.
     *roboarena_config.get_roboarena_configs(),
     *polaris_config.get_polaris_configs(),

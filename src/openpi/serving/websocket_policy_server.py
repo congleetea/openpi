@@ -52,24 +52,34 @@ class WebsocketPolicyServer:
         await websocket.send(packer.pack(self._metadata))
 
         prev_total_time = None
+        last_send_at = None
+        last_send_time = None
         while True:
             try:
-                start_time = time.monotonic()
+                start_time = time.time()
+                
+                if last_send_at is not None:
+                    last_send_time = time.time() - last_send_at
+                    logger.info(f"last net time: {last_send_time * 1000:.2f} ms")
                 obs = msgpack_numpy.unpackb(await websocket.recv())
-
-                infer_time = time.monotonic()
+                logger.info(f"msgpack time: {(time.time() - start_time) * 1000:.2f} ms")
+                infer_time = time.time()
                 action = self._policy.infer(obs)
-                infer_time = time.monotonic() - infer_time
-
+                infer_time = time.time() - infer_time
+                logger.info(f"infer time: {infer_time * 1000:.2f} ms action: {action}")
                 action["server_timing"] = {
                     "infer_ms": infer_time * 1000,
                 }
                 if prev_total_time is not None:
                     # We can only record the last total time since we also want to include the send time.
                     action["server_timing"]["prev_total_ms"] = prev_total_time * 1000
-
+                if last_send_time is not None:
+                    action["server_timing"]["last_net_ms"] = last_send_time * 1000
+                last_send_at = time.time()
                 await websocket.send(packer.pack(action))
-                prev_total_time = time.monotonic() - start_time
+                logger.info(f"send time: {(time.time() - start_time) * 1000:.2f} ms")
+
+                prev_total_time = time.time() - start_time
 
             except websockets.ConnectionClosed:
                 logger.info(f"Connection from {websocket.remote_address} closed")
