@@ -17,16 +17,12 @@ class TianyiInputs(transforms.DataTransformFn):
     - actions: [action_horizon, 14]
     """
 
-    # If true, this will convert the joint and gripper values from the standard Tianyi space to
-    # the space used by the pi internal runtime which was used to train the base model.
-    adapt_to_pi: bool = False
-
     # The expected cameras names. All input cameras must be in this set. Missing cameras will be
     # replaced with black images and the corresponding `image_mask` will be set to False.
     EXPECTED_CAMERAS: ClassVar[tuple[str, ...]] = ("cam_high", "cam_left_wrist", "cam_right_wrist")
 
     def __call__(self, data: dict) -> dict:
-        data = _decode_tianyi(data, adapt_to_pi=self.adapt_to_pi)
+        data = _decode_tianyi(data)
 
         in_images = data["images"]
         if set(in_images) - set(self.EXPECTED_CAMERAS):
@@ -68,6 +64,18 @@ class TianyiInputs(transforms.DataTransformFn):
 
         if "prompt" in data:
             inputs["prompt"] = data["prompt"]
+        # print(f"input>>>>>>>>>>>>>>> prompt: {inputs.get('prompt', None)}")
+        # print(f"input>>>>>>>>>>>>>>> state : {inputs['state']}")
+        # print(f"input>>>>>>>>>>>>>>> action: {inputs['actions']}")
+        # i = 0
+        # for action in inputs['actions']:
+        #     i += 1
+        #     diff = action - inputs['state']
+        #     max = np.max(np.abs(diff))
+        #     print(f"  step {i}, action diff: {action - inputs['state']}")
+        #     if max > 0.5:
+        #         print(f"  !!!!! step {i}, max action diff too large: {max} !!!!!")
+        #         print(f"input>>>>>>>>>>>>>>> action: {action}")
 
         return inputs
 
@@ -75,21 +83,12 @@ class TianyiInputs(transforms.DataTransformFn):
 @dataclasses.dataclass(frozen=True)
 class TianyiOutputs(transforms.DataTransformFn):
     """Outputs for the Tianyi policy."""
-
-    # If true, this will convert the joint and gripper values from the standard Tianyi space to
-    # the space used by the pi internal runtime which was used to train the base model.
-    adapt_to_pi: bool = False
-
     def __call__(self, data: dict) -> dict:
-        # Only return the first 14 dims.
         actions = np.asarray(data["actions"][:, :26])
         return {"actions": actions}
 
 
-def _decode_tianyi(data: dict, *, adapt_to_pi: bool = False) -> dict:
-    # state is [left_arm_joint_angles, left_arm_gripper, right_arm_joint_angles, right_arm_gripper]
-    # dim sizes: [6, 1, 6, 1]
-    # print(f"---------------------keys: {data.keys()}")
+def _decode_tianyi(data: dict) -> dict:
     state = np.asarray(data["state"])
     def convert_image(img):
         img = np.asarray(img)
@@ -104,5 +103,5 @@ def _decode_tianyi(data: dict, *, adapt_to_pi: bool = False) -> dict:
     images_dict = {name: convert_image(img) for name, img in images.items()}
 
     data["images"] = images_dict
-    data["state"] = state
+    data["state"] = state[:26]
     return data

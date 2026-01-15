@@ -26,6 +26,11 @@ import openpi.shared.normalize as _normalize
 import openpi.training.droid_rlds_dataset as droid_rlds_dataset
 import openpi.training.misc.polaris_config as polaris_config
 import openpi.training.misc.roboarena_config as roboarena_config
+import openpi.training.ubx.lxc_config as ubx_lxc_config
+import openpi.training.ubx.zxq_config as ubx_zxq_config
+import openpi.training.ubx.lyl_config as ubx_lyl_config
+import openpi.training.ubx.dyf_config as ubx_dyf_config
+
 import openpi.training.optimizer as _optimizer
 import openpi.training.weight_loaders as weight_loaders
 import openpi.transforms as _transforms
@@ -1012,133 +1017,12 @@ _CONFIGS = [
         exp_name="debug_pi05",
         wandb_enabled=False,
     ),
-
-    #
-    # tianyi robot configs.
-    #
-    TrainConfig(
-        name="pi05_tianyi_pickup_some",
-        exp_name="pickup_some",
-        checkpoint_base_dir="/hard_disk/OPENPI/openpi-assets/checkpoints",
-        model=pi0_config.Pi0Config(
-            pi05=True,
-            paligemma_variant="gemma_2b_lora",
-            action_expert_variant="gemma_300m_lora",
-            action_dim=32,  
-            action_horizon=10,
-        ),
-        data=LeRobotUbxDataConfig(
-            repo_id="/hard_disk/OPENPI/datasets/xuancong/pickup_some",  
-            assets=AssetsConfig(
-                assets_dir="/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/assets",
-                asset_id="rm65",
-            ),
-            default_prompt="Put the apple on the table into the basket.",
-            repack_transforms=_transforms.Group(
-                inputs=[
-                    _transforms.RepackTransform({
-                        "images": {
-                            "cam_high": "observation.images.head_0",
-                        },
-                        "state": "observation.state",  
-                        "actions": "action", 
-                    }),
-                ]
-            ),
-        ),
-        freeze_filter=pi0_config.Pi0Config(
-            paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
-        ).get_freeze_filter(),
-        # Turn off EMA for LoRA finetuning.
-        ema_decay=None,
-        # Load pre-trained Pi0.5 base model
-        weight_loader=weight_loaders.CheckpointWeightLoader("/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/params"),
-        num_train_steps=3000,
-        batch_size=32,
-    ),  
-    TrainConfig(
-        name="pi05_tianyi_pickup_apple_with_gripper",
-        exp_name="pickup_apple",
-        checkpoint_base_dir="/hard_disk/OPENPI/openpi-assets/checkpoints",
-        model=pi0_config.Pi0Config(
-            pi05=True,
-            paligemma_variant="gemma_2b_lora",
-            action_expert_variant="gemma_300m_lora",
-            action_dim=32,  
-            action_horizon=10,
-        ),
-        data=LeRobotUbxDataConfig(
-            repo_id="/hard_disk/lerobot/dataset/tianyi/tianyi_pickup_apple",  
-            assets=AssetsConfig(
-                assets_dir="/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/assets",
-                asset_id="tianyi",
-            ),
-            default_prompt="Put the apple on the table into the basket.",
-            repack_transforms=_transforms.Group(
-                inputs=[
-                    _transforms.RepackTransform({
-                        "images": {
-                            "cam_high": "head_image",
-                        },
-                        "state": "joint_position",  
-                        "actions": "actions", 
-                    }),
-                ]
-            ),
-            action_sequence_keys = ("actions",)
-        ),
-        freeze_filter=pi0_config.Pi0Config(
-            paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
-        ).get_freeze_filter(),
-        # Turn off EMA for LoRA finetuning.
-        ema_decay=None,
-        # Load pre-trained Pi0.5 base model
-        weight_loader=weight_loaders.CheckpointWeightLoader("/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/params"),
-        num_train_steps=3000,
-        batch_size=2,
-    ),   
-    TrainConfig(
-        name="pi05_tianyi_pickup_apple_with_hands",
-        exp_name="pickup_apple",
-        checkpoint_base_dir="/hard_disk/OPENPI/openpi-assets/checkpoints",
-        model=pi0_config.Pi0Config(
-            pi05=True,
-            paligemma_variant="gemma_2b_lora",
-            action_expert_variant="gemma_300m_lora",
-            action_dim=32,  
-            action_horizon=10,
-        ),
-        data=LeRobotUbxDataConfig(
-            repo_id="/hard_disk/lerobot/dataset/tianyi/tianyi_pickup_apple_6",  
-            assets=AssetsConfig(
-                assets_dir="/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/assets",
-                asset_id="tianyi_with_hands",
-            ),
-            default_prompt="Put the apple on the table into the basket.",
-            repack_transforms=_transforms.Group(
-                inputs=[
-                    _transforms.RepackTransform({
-                        "images": {
-                            "cam_high": "head_image",
-                        },
-                        "state": "joint_position",  
-                        "actions": "actions", 
-                    }),
-                ]
-            ),
-            action_sequence_keys = ("actions",)
-        ),
-        freeze_filter=pi0_config.Pi0Config(
-            paligemma_variant="gemma_2b_lora", action_expert_variant="gemma_300m_lora"
-        ).get_freeze_filter(),
-        # Turn off EMA for LoRA finetuning.
-        ema_decay=None,
-        # Load pre-trained Pi0.5 base model
-        weight_loader=weight_loaders.CheckpointWeightLoader("/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/params"),
-        num_train_steps=3000,
-        batch_size=2,
-    ), 
+ 
     # RoboArena & PolaRiS configs.
+    *ubx_lxc_config.get_ubx_lxc_configs(),
+    *ubx_zxq_config.get_ubx_zxq_configs(),
+    *ubx_lyl_config.get_ubx_lyl_configs(),
+    *ubx_dyf_config.get_ubx_dyf_configs(),
     *roboarena_config.get_roboarena_configs(),
     *polaris_config.get_polaris_configs(),
 ]
