@@ -24,7 +24,7 @@ def get_ubx_zxq_configs():
     return [
         TrainConfig(
             name="pi05_tianyi_pickup_cube_with_hands",
-            exp_name="pickup_orange_with_noise_0115",
+            exp_name="pick_and_place_0114",
             checkpoint_base_dir="/hard_disk/OPENPI/openpi-assets/checkpoints",
             model=pi0_config.Pi0Config(
                 pi05=True,
@@ -34,7 +34,7 @@ def get_ubx_zxq_configs():
                 action_horizon=15,
             ),
             data=LeRobotUbxDataConfig(
-                repo_id="/hard_disk/lerobot/dataset/tianyi/test_20260115/pickup_orange_merged_v21",
+                repo_id="/hard_disk/lerobot/dataset/tianyi/test_20260116/peach_in_basket_with_waist_merged_v21",
                 base_config=DataConfig(prompt_from_task=True),
                 assets=AssetsConfig(
                     assets_dir="/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_droid/assets",
@@ -46,6 +46,7 @@ def get_ubx_zxq_configs():
                         _transforms.RepackTransform({
                             "images": {
                                 "cam_high": "observation.images.head_color",
+                                "cam_right_wrist": "observation.images.waist_color",
                             },
                             "state": "observation.state",  
                             "actions": "action", 
