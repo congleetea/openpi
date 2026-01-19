@@ -20,11 +20,17 @@ import openpi.models.tokenizer as _tokenizer
 import openpi.policies.aloha_policy as aloha_policy
 import openpi.policies.droid_policy as droid_policy
 import openpi.policies.libero_policy as libero_policy
+import openpi.policies.tianyi_policy as tianyi_policy
 import openpi.shared.download as _download
 import openpi.shared.normalize as _normalize
 import openpi.training.droid_rlds_dataset as droid_rlds_dataset
 import openpi.training.misc.polaris_config as polaris_config
 import openpi.training.misc.roboarena_config as roboarena_config
+import openpi.training.ubx.lxc_config as ubx_lxc_config
+import openpi.training.ubx.zxq_config as ubx_zxq_config
+import openpi.training.ubx.lyl_config as ubx_lyl_config
+import openpi.training.ubx.dyf_config as ubx_dyf_config
+
 import openpi.training.optimizer as _optimizer
 import openpi.training.weight_loaders as weight_loaders
 import openpi.transforms as _transforms
@@ -459,6 +465,52 @@ class LeRobotDROIDDataConfig(DataConfigFactory):
             repack_transforms=repack_transform,
             data_transforms=data_transforms,
             model_transforms=model_transforms,
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class LeRobotUbxDataConfig(DataConfigFactory):
+    """
+    Data config for tianyi robot dataset.
+    This config is used to configure transforms for the tianyi robot dataset.
+    """
+    # If provided, will be injected into the input data if the "prompt" key is not present.
+    exp_name: str = "tianyi"
+    default_prompt: str | None = None
+
+    # Repack transforms.
+    repack_transforms: tyro.conf.Suppress[_transforms.Group] = dataclasses.field(
+        default=_transforms.Group(
+            inputs=[
+                _transforms.RepackTransform(
+                    {
+                        "state": "observation.state",  
+                        "actions": "action",  
+                        "prompt": "prompt",
+                    }
+                )
+            ]
+        )
+    )
+    # Action keys that will be used to read the action sequence from the dataset.
+    action_sequence_keys: Sequence[str] = ("action",)
+
+    @override
+    def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
+        data_transforms = _transforms.Group(
+            inputs=[tianyi_policy.TianyiInputs()],
+            outputs=[tianyi_policy.TianyiOutputs()],
+        )
+        # Model transforms for tianyi robot
+        model_transforms = ModelTransformFactory(default_prompt=self.default_prompt)(model_config)
+
+        return dataclasses.replace(
+            self.create_base_config(assets_dirs, model_config),
+            repack_transforms=self.repack_transforms,
+            # No additional data transforms needed for basic tianyi dataset
+            data_transforms=data_transforms,
+            model_transforms=model_transforms,
+            action_sequence_keys=self.action_sequence_keys,
         )
 
 
@@ -965,7 +1017,12 @@ _CONFIGS = [
         exp_name="debug_pi05",
         wandb_enabled=False,
     ),
+ 
     # RoboArena & PolaRiS configs.
+    *ubx_lxc_config.get_ubx_lxc_configs(),
+    *ubx_zxq_config.get_ubx_zxq_configs(),
+    *ubx_lyl_config.get_ubx_lyl_configs(),
+    *ubx_dyf_config.get_ubx_dyf_configs(),
     *roboarena_config.get_roboarena_configs(),
     *polaris_config.get_polaris_configs(),
 ]
