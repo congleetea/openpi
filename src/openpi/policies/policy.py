@@ -65,10 +65,17 @@ class Policy(BasePolicy):
             self._rng = rng or jax.random.key(0)
 
     @override
-    def infer(self, obs: dict, *, noise: np.ndarray | None = None) -> dict:  # type: ignore[misc]
+    def infer(self, obs: dict, *, noise: np.ndarray | None = None, rtc: dict | None = None) -> dict:  # type: ignore[misc]
         # Make a copy since transformations may modify the inputs in place.
+        if rtc is not None and rtc.get("prev_action_chunk") is not None:
+            prev_actions = rtc["prev_action_chunk"]
+            obs.update({"actions": prev_actions})
         inputs = jax.tree.map(lambda x: x, obs)
         inputs = self._input_transform(inputs)
+        if inputs.get("actions") is not None:
+            logging.info(f"---------get normalized actions from input transform: {inputs['actions']}")
+            rtc["prev_action_chunk"] = inputs["actions"]
+            # inputs.pop("actions")  
         if not self._is_pytorch_model:
             # Make a batch and convert to jax.Array.
             inputs = jax.tree.map(lambda x: jnp.asarray(x)[np.newaxis, ...], inputs)
@@ -87,12 +94,17 @@ class Policy(BasePolicy):
                 noise = noise[None, ...]  # Make it (1, action_horizon, action_dim)
             sample_kwargs["noise"] = noise
 
+        if rtc is not None:
+            sample_kwargs["rtc"] = rtc
+
         observation = _model.Observation.from_dict(inputs)
         start_time = time.monotonic()
+
         outputs = {
             "state": inputs["state"],
             "actions": self._sample_actions(sample_rng_or_pytorch_device, observation, **sample_kwargs),
         }
+        logging.info(f"unnormalized actions from model output: \n{outputs['actions']}")
         model_time = time.monotonic() - start_time
         if self._is_pytorch_model:
             outputs = jax.tree.map(lambda x: np.asarray(x[0, ...].detach().cpu()), outputs)
