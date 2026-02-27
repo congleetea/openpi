@@ -220,44 +220,97 @@ class Pi0(_model.BaseModel):
         observation: _model.Observation,
         *,
         num_steps: int | at.Int[at.Array, ""] = 10,
+        rtc: dict|None = None,  # RTC: {'prev_action_chunk': Actions, 'inference_delay': int, 'execute_steps': int, 'max_guidance_weight': float, 'prefix_attention_schedule': str}
         noise: at.Float[at.Array, "b ah ad"] | None = None,
     ) -> _model.Actions:
         observation = _model.preprocess_observation(None, observation, train=False)
-        # note that we use the convention more common in diffusion literature, where t=1 is noise and t=0 is the target
-        # distribution. yes, this is the opposite of the pi0 paper, and I'm sorry.
         dt = -1.0 / num_steps
         batch_size = observation.state.shape[0]
+
+        def get_prefix_weights(start: int, end: int, total: int, schedule: str) -> jax.Array:
+            """With start=2, end=6, total=10, the output will be:
+            1  1  4/5 3/5 2/5 1/5 0  0  0  0
+                ^              ^
+                start           end
+            `start` (inclusive) is where the chunk starts being allowed to change. `end` (exclusive) is where the chunk stops
+            paying attention to the prefix. if start == 0, then the entire chunk is allowed to change. if end == total, then the
+            entire prefix is attended to.
+
+            `end` takes precedence over `start` in the sense that, if `end < start`, then `start` is pushed down to `end`. Thus,
+            if `end` is 0, then the entire prefix will always be ignored.
+            """
+            jax.debug.print("RTC | start={s}, end={e}", s=inference_delay, e=execute_steps)      
+            start = jnp.minimum(start, end)
+            if schedule == "ones":
+                w = jnp.ones(total)
+            elif schedule == "zeros":
+                w = (jnp.arange(total) < start).astype(jnp.float32)
+            elif schedule == "linear" or schedule == "exp":
+                w = jnp.clip((start - 1 - jnp.arange(total)) / (end - start + 1) + 1, 0, 1)
+                if schedule == "exp":
+                    w = w * jnp.expm1(w) / (jnp.e - 1)
+            else:
+                raise ValueError(f"Invalid schedule: {schedule}")
+            return jnp.where(jnp.arange(total) >= end, 0, w)
+
         if noise is None:
             noise = jax.random.normal(rng, (batch_size, self.action_horizon, self.action_dim))
 
-        # first fill KV cache with a forward pass of the prefix
+        # Initialize with prefix tokens
         prefix_tokens, prefix_mask, prefix_ar_mask = self.embed_prefix(observation)
         prefix_attn_mask = make_attn_mask(prefix_mask, prefix_ar_mask)
         positions = jnp.cumsum(prefix_mask, axis=1) - 1
         _, kv_cache = self.PaliGemma.llm([prefix_tokens, None], mask=prefix_attn_mask, positions=positions)
 
-        def step(carry):
-            x_t, time = carry
+        # Extract RTC parameters
+        prev_action_chunk = None
+        inference_delay = None
+        execute_steps = None
+        max_guidance_weight = 0.9
+        weights = None
+        use_rtc = False
+        if rtc is not None:
+            inference_delay = rtc.get("inference_delay", None)
+            execute_steps = rtc.get("execute_steps", None)
+            max_guidance_weight = rtc.get("max_guidance_weight", 0.9)
+            prev_action_chunk = rtc.get("prev_action_chunk", None)
+            use_rtc = inference_delay is not None and execute_steps is not None and prev_action_chunk is not None
+            if use_rtc:
+                weights = get_prefix_weights(inference_delay, execute_steps, self.action_horizon, 'exp')
+                # weights = jnp.expand_dims(weights, axis=(0, 2)) # (1, H, 1)
+                weights = weights[:, None]
+                jax.debug.print("RTC | weights = {w}", w=weights)
+                # 处理prev_action_chunk的shape
+                if prev_action_chunk.ndim == 2:  # Shape is (horizon, raw_action_dim)
+                    prev_action_chunk = jnp.expand_dims(prev_action_chunk, axis=0) 
+                current_last_dim = prev_action_chunk.shape[-1]
+                if current_last_dim < self.action_dim:
+                    # Pad to match action_dim
+                    jax.debug.print("RTC | Padding prev_action_chunk from dim {current_dim} < {action_dim}.", current_dim=current_last_dim, action_dim=self.action_dim)
+                    pad_width = [(0, 0)] * (prev_action_chunk.ndim - 1) + [(0, self.action_dim - current_last_dim)]
+                    prev_action_chunk = jnp.pad(prev_action_chunk, pad_width, mode='constant', constant_values=0)
+                elif current_last_dim > self.action_dim:
+                    jax.debug.print("RTC | Disabling RTC guidance due to shape mismatch: prev_action_chunk last dim {current_last_dim} > action_dim {action_dim}.", current_last_dim=current_last_dim, action_dim=self.action_dim)
+                    use_rtc = False
+
+        def get_model_prediction(x_t_input, time_input):
+            """获取模型预测结果的辅助函数"""
             suffix_tokens, suffix_mask, suffix_ar_mask, adarms_cond = self.embed_suffix(
-                observation, x_t, jnp.broadcast_to(time, batch_size)
+                observation, x_t_input, jnp.broadcast_to(time_input, batch_size)
             )
-            # `suffix_attn_mask` is shape (b, suffix_len, suffix_len) indicating how the suffix tokens can attend to each
-            # other
+
+            # Build attention masks
             suffix_attn_mask = make_attn_mask(suffix_mask, suffix_ar_mask)
-            # `prefix_attn_mask` is shape (b, suffix_len, prefix_len) indicating how the suffix tokens can attend to the
-            # prefix tokens
             prefix_attn_mask = einops.repeat(prefix_mask, "b p -> b s p", s=suffix_tokens.shape[1])
-            # `combined_mask` is shape (b, suffix_len, prefix_len + suffix_len) indicating how the suffix tokens (which
-            # generate the queries) can attend to the full prefix + suffix sequence (which generates the keys and values)
             full_attn_mask = jnp.concatenate([prefix_attn_mask, suffix_attn_mask], axis=-1)
             assert full_attn_mask.shape == (
                 batch_size,
                 suffix_tokens.shape[1],
                 prefix_tokens.shape[1] + suffix_tokens.shape[1],
             )
-            # `positions` is shape (b, suffix_len) indicating the positions of the suffix tokens
             positions = jnp.sum(prefix_mask, axis=-1)[:, None] + jnp.cumsum(suffix_mask, axis=-1) - 1
 
+            # Get model prediction
             (prefix_out, suffix_out), _ = self.PaliGemma.llm(
                 [None, suffix_tokens],
                 mask=full_attn_mask,
@@ -267,6 +320,39 @@ class Pi0(_model.BaseModel):
             )
             assert prefix_out is None
             v_t = self.action_out_proj(suffix_out[:, -self.action_horizon :])
+            return v_t
+
+        def step(carry):
+            x_t, time = carry
+            tau = 1 - time
+
+            if use_rtc:
+                def denoiser_fn(x_t_input):
+                    v_t_den = get_model_prediction(x_t_input, time)
+                    x1 = x_t_input - time * v_t_den
+                    return x1, v_t_den
+
+                x_1, vjp_fun, v_t = jax.vjp(denoiser_fn, x_t, has_aux=True)
+                # jax.debug.print("RTC | x1: {x1}", x1=x_1)
+                # jax.debug.print("RTC | vt: {vt}", vt=v_t)
+                # jax.debug.print(f"prev_action_chunk: {pac}", pac=prev_action_chunk)
+                error = (prev_action_chunk - x_1) 
+                # jax.debug.print("RTC | error         :\n {error}", error=error)
+                error = error * weights                
+                # jax.debug.print("RTC | weighted error:\n {error}", error=error)
+                pinv_correction = vjp_fun(error)[0]
+                # jax.debug.print("RTC | pinv_correction: {s}", s=pinv_correction)
+                squared_one_minus_tau = (1 - tau) ** 2
+                inv_r2 = (squared_one_minus_tau + tau**2) / squared_one_minus_tau
+                c = jnp.nan_to_num((1 - tau) / tau, posinf=max_guidance_weight)
+                guidance_weight = jnp.minimum(c * inv_r2, max_guidance_weight)
+                delta = guidance_weight * pinv_correction
+                # jax.debug.print("RTC | guidance_weight: {gw}", gw=guidance_weight)
+                # jax.debug.print("RTC | delta          : {delta}", delta=delta)
+                v_t = v_t - delta
+                # jax.debug.print("RTC | v_t = {vt}", vt=v_t)
+            else:
+                v_t = get_model_prediction(x_t, time)
 
             return x_t + dt * v_t, time + dt
 

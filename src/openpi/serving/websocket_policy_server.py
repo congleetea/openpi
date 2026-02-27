@@ -6,6 +6,7 @@ import traceback
 
 from openpi_client import base_policy as _base_policy
 from openpi_client import msgpack_numpy
+from sympy import use
 import websockets.asyncio.server as _server
 import websockets.frames
 
@@ -51,35 +52,39 @@ class WebsocketPolicyServer:
 
         await websocket.send(packer.pack(self._metadata))
 
-        prev_total_time = None
-        last_send_at = None
-        last_send_time = None
+        infer_diff_from_last = None
         while True:
             try:
-                start_time = time.time()
-                
-                if last_send_at is not None:
-                    last_send_time = time.time() - last_send_at
-                    logger.info(f"last net time: {last_send_time * 1000:.2f} ms")
-                obs = msgpack_numpy.unpackb(await websocket.recv())
-                logger.info(f"msgpack time: {(time.time() - start_time) * 1000:.2f} ms")
+                wait_time = time.time()
+                request = msgpack_numpy.unpackb(await websocket.recv())
+                use_rtc = 'rtc' in request
+                logger.info(f"S1: wait msgpack time: {(time.time() - wait_time) * 1000:.2f} ms, USE RTC: {use_rtc}")
+
                 infer_time = time.time()
-                action = self._policy.infer(obs)
+                rtc = None
+                obs = request.copy()
+                if use_rtc:
+                    # 如果有rtc配置， 要单独拆出来，并吧obs中去掉rtc字段
+                    rtc = request['rtc']
+                    obs.pop('rtc')
+                    logger.info(f"Using RTC config:")
+                    logger.info(f"  inference_delay    : {rtc['inference_delay']}")
+                    logger.info(f"  execute_steps      : {rtc['execute_steps']}")
+                    logger.info(f"  max_guidance_weight: {rtc['max_guidance_weight']}")
+                    logger.info(f"  prev_action_chunk   : {rtc['prev_action_chunk']}")
+
+                action = self._policy.infer(obs, rtc=rtc)
                 infer_time = time.time() - infer_time
-                logger.info(f"infer time: {infer_time * 1000:.2f} ms action: {action}")
                 action["server_timing"] = {
                     "infer_ms": infer_time * 1000,
+                    "infer_diff_from_last": 0 if infer_diff_from_last is None else infer_diff_from_last * 1000,
                 }
-                if prev_total_time is not None:
-                    # We can only record the last total time since we also want to include the send time.
-                    action["server_timing"]["prev_total_ms"] = prev_total_time * 1000
-                if last_send_time is not None:
-                    action["server_timing"]["last_net_ms"] = last_send_time * 1000
-                last_send_at = time.time()
+                logger.info(f"Sending action: {action}")
                 await websocket.send(packer.pack(action))
-                logger.info(f"send time: {(time.time() - start_time) * 1000:.2f} ms")
 
-                prev_total_time = time.time() - start_time
+                infer_diff_from_last = time.time() - wait_time
+                logger.info(f"S2: infer time: {infer_time * 1000:.2f} ms")
+                logger.info(f"S3: infer from last: {infer_diff_from_last * 1000:.2f} ms")
 
             except websockets.ConnectionClosed:
                 logger.info(f"Connection from {websocket.remote_address} closed")
