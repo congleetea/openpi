@@ -23,22 +23,26 @@ def get_ubx_lxc_configs():
 
     return [
         TrainConfig(
-            name="pi05_tianyi_pickup_apple_with_hands",
-            exp_name="pickup_apple_0108",
+            name="lixc_pi05_tianyi_pickup_apple_with_hands",
+            # exp_name="lixc_apple_in_basket_simple_30hz_v21",
+            # exp_name="lixc_apple_in_basket_simple_60hz_v21",
+            exp_name="lixc_apple_in_basket_simple_60hz_clean_v21",
             checkpoint_base_dir="/hard_disk/OPENPI/openpi-assets/checkpoints",
             model=pi0_config.Pi0Config(
                 pi05=True,
                 paligemma_variant="gemma_2b_lora",
                 action_expert_variant="gemma_300m_lora",
                 action_dim=32,  
-                action_horizon=30,
+                action_horizon=50,
             ),
             data=LeRobotUbxDataConfig(
-                repo_id="/hard_disk/lerobot/dataset/tianyi/merged_dataset",  
+                # repo_id="/hard_disk/lerobot/dataset/tianyi/test_20260119/apple_in_basket_simple_30hz_v21",  
+                # repo_id="/hard_disk/lerobot/dataset/tianyi/test_20260114/apple_in_basket_20260112_simple_v21",
+                repo_id="/hard_disk/lerobot/dataset/tianyi/test_20260114/apple_in_basket_20260112_simple_cleaned_v21",
                 base_config=DataConfig(prompt_from_task=True),
                 assets=AssetsConfig(
-                    assets_dir="/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/assets",
-                    asset_id="tianyi_with_hands",
+                    assets_dir="/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_droid/assets",
+                    asset_id="lixc_tianyi_with_hands",
                 ),
                 # default_prompt="pick up the apple on the table into the basket.",
                 repack_transforms=_transforms.Group(
@@ -61,7 +65,7 @@ def get_ubx_lxc_configs():
             # Turn off EMA for LoRA finetuning.
             ema_decay=None,
             # Load pre-trained Pi0.5 base model
-            weight_loader=weight_loaders.CheckpointWeightLoader("/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_base/params"),
+            weight_loader=weight_loaders.CheckpointWeightLoader("/hard_disk/OPENPI/openpi-assets/checkpoints/pi05_droid/params"),
             num_train_steps=30000,
             batch_size=4,
         ), 

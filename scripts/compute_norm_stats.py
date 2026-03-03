@@ -108,6 +108,35 @@ def main(config_name: str, max_frames: int | None = None):
 
     norm_stats = {key: stats.get_statistics() for key, stats in stats.items()}
 
+    # Apply smoothing to avoid zero std which can cause training loss oscillation.
+    # For dimensions with zero std (constant values), we set std to a small value (1e-4).
+    # We also ensure q01 and q99 are not equal to mean to avoid division by zero issues.
+    # for key, stats in norm_stats.items():
+    #     # Ensure std is not zero
+    #     zero_std_mask = stats.std < 1e-8
+    #     if np.any(zero_std_mask):
+    #         print(f"Warning: {key} has {np.sum(zero_std_mask)} dimensions with zero std. Applying smoothing.")
+    #         stats.std = np.where(zero_std_mask, 1e-4, stats.std)
+        
+    #     # Ensure q01 and q99 are valid and not equal to mean
+    #     if stats.q01 is not None and stats.q99 is not None:
+    #         # If q01 equals mean, set it slightly below mean
+    #         q01_equal_mean = np.abs(stats.q01 - stats.mean) < 1e-8
+    #         if np.any(q01_equal_mean):
+    #             stats.q01 = np.where(q01_equal_mean, stats.mean - 1e-4, stats.q01)
+            
+    #         # If q99 equals mean, set it slightly above mean
+    #         q99_equal_mean = np.abs(stats.q99 - stats.mean) < 1e-8
+    #         if np.any(q99_equal_mean):
+    #             stats.q99 = np.where(q99_equal_mean, stats.mean + 1e-4, stats.q99)
+            
+    #         # Ensure q01 < q99
+    #         q01_ge_q99 = stats.q01 >= stats.q99
+    #         if np.any(q01_ge_q99):
+    #             mid = (stats.q01 + stats.q99) / 2
+    #             stats.q01 = np.where(q01_ge_q99, mid - 1e-4, stats.q01)
+    #             stats.q99 = np.where(q01_ge_q99, mid + 1e-4, stats.q99)
+
     output_path = config.assets_dirs / data_config.repo_id
     print(f"Writing stats to: {output_path}")
     normalize.save(output_path, norm_stats)
