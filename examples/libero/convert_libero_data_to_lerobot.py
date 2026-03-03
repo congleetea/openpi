@@ -1,5 +1,5 @@
 """
-Minimal example script for converting a dataset to LeRobot format.
+Minimal example script for converting a dataset to LeRobot format v3.0.
 
 We use the Libero dataset (stored in RLDS) for this example, but it can be easily
 modified for any other data you have saved in a custom format.
@@ -20,8 +20,8 @@ Running this conversion script will take approximately 30 minutes.
 
 import shutil
 
-from lerobot.common.datasets.lerobot_dataset import HF_LEROBOT_HOME
-from lerobot.common.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.utils.constants import HF_LEROBOT_HOME
 import tensorflow_datasets as tfds
 import tyro
 

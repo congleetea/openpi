@@ -6,7 +6,7 @@ import torch # Needed again for image tensor processing
 import datasets
 # Import Image feature type
 from datasets import Features, Value, Sequence, load_dataset, Image as HFImage
-from lerobot.common.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
+from lerobot.datasets.lerobot_dataset import LeRobotDataset, LeRobotDatasetMetadata
 import logging
 import shutil
 import gc

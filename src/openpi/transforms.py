@@ -311,6 +311,8 @@ class PromptFromLeRobotTask(DataTransformFn):
     """Extracts a prompt from the current LeRobot dataset task."""
 
     # Contains the LeRobot dataset tasks (dataset.meta.tasks).
+    # In v3.0, this is a pandas DataFrame with task_index column, indexed by task string.
+    # We convert it to a dict[int, str] for compatibility.
     tasks: dict[int, str]
 
     def __call__(self, data: DataDict) -> DataDict:
@@ -322,6 +324,16 @@ class PromptFromLeRobotTask(DataTransformFn):
             raise ValueError(f"{task_index=} not found in task mapping: {self.tasks}")
 
         return {**data, "prompt": prompt}
+
+    @classmethod
+    def from_dataframe(cls, tasks_df) -> "PromptFromLeRobotTask":
+        """Create PromptFromLeRobotTask from a pandas DataFrame (v3.0 format).
+
+        In v3.0, tasks is a DataFrame with index=task_string and column 'task_index'.
+        """
+        # Convert DataFrame to dict[int, str]: {task_index: task_string}
+        tasks_dict = {int(row["task_index"]): task_name for task_name, row in tasks_df.iterrows()}
+        return cls(tasks=tasks_dict)
 
 
 @dataclasses.dataclass(frozen=True)

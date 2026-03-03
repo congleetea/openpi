@@ -1,5 +1,5 @@
 """
-Minimal example script for converting a dataset collected on the DROID platform to LeRobot format.
+Minimal example script for converting a dataset collected on the DROID platform to LeRobot format v3.0.
 
 Usage:
 uv run examples/droid/convert_droid_data_to_lerobot.py --data_dir /path/to/your/data
@@ -7,7 +7,7 @@ uv run examples/droid/convert_droid_data_to_lerobot.py --data_dir /path/to/your/
 If you want to push your dataset to the Hugging Face Hub, you can use the following command:
 uv run examples/droid/convert_droid_data_to_lerobot.py --data_dir /path/to/your/data --push_to_hub
 
-The resulting dataset will get saved to the $LEROBOT_HOME directory.
+The resulting dataset will get saved to the $HF_LEROBOT_HOME directory.
 """
 
 from collections import defaultdict
@@ -19,8 +19,8 @@ import shutil
 
 import cv2
 import h5py
-from lerobot.common.datasets.lerobot_dataset import HF_LEROBOT_HOME
-from lerobot.common.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.datasets.lerobot_dataset import LeRobotDataset
+from lerobot.utils.constants import HF_LEROBOT_HOME
 import numpy as np
 from PIL import Image
 from tqdm import tqdm
@@ -142,10 +142,10 @@ def main(data_dir: str, *, push_to_hub: bool = False):
                     "actions": np.concatenate(
                         [step["action"]["joint_velocity"], step["action"]["gripper_position"][None]], dtype=np.float32
                     ),
-                    "task": language_instruction,
+                    "task": language_instruction,  # v3.0 requires task in frame
                 }
             )
-        dataset.save_episode()
+        dataset.save_episode()  # v3.0: no task parameter
 
     # Optionally push to the Hugging Face Hub
     if push_to_hub:
